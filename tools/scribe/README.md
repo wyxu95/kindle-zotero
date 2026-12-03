@@ -27,8 +27,8 @@ New PDFs open with margin trimming enabled. The paper cropper combines dense tex
 lines and gray thumbnails, samples up to eight pages and aligns mirrored margins
 at a common scale. Each page contributes its own bounds, including wider figures.
 Display settings retain the per-document choice. Manual zoom and column view keep
-their own transforms. The cropper and mark designs are adapted from
-[Kindle Zotero](https://github.com/wyxu95/kindle-zotero).
+their own transforms. The cropper and mark designs come from the original
+Rust implementation of Kindle Zotero by wyxu95.
 
 Translate sends the selected passage to the existing reader adapter at
 `https://127.0.0.1:18761/V2/translate`, which uses its configured online service.
