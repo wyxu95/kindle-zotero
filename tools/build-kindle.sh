@@ -19,7 +19,7 @@ docker run --rm -v "$PWD":/src -w /src zk-kindlehf sh -c "
     \$TC/bin/arm-kindlehf-linux-gnueabihf-nm \$FBINK 2>/dev/null | grep -q ' stbi__' ||
     { echo \"build-kindle: \$FBINK was built without IMAGE=1 (no image support): rebuild it with tools/build-fbink.sh\" >&2; exit 1; }
   case '$EXTRA' in *spikes=true*) [ -f build-deps/kindle/prefix/lib/libcrengine.a ] || tools/build-crengine.sh kindle ;; esac
-  if [ ! -d build-kindle ]; then
+  if [ ! -f build-kindle/build.ninja ]; then
     meson setup build-kindle --cross-file \$TC/meson-crosscompile.txt -Dplatform=kindle -Dtests=false $EXTRA
   elif [ -n '$EXTRA' ]; then
     meson configure build-kindle $EXTRA

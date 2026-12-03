@@ -1,4 +1,5 @@
 #include "screens/reader_menus.h"
+#include "core/scribe.h"
 
 #include <algorithm>
 #include <cmath>
@@ -540,7 +541,7 @@ void ReaderMenus::drawDisplay(cairo_t* cr) {
     }
     if (showsPenOptions()) {  // PDF: in the row EPUB uses for spacing
         centredText(cr, "Pen", label, {kMargin, penRect(0).y, 220, penRect(0).h}, Align::Left);
-        for (int i = 0; i < 2; ++i) drawButton(cr, penRect(i), i ? "Tap" : "Write", reader_.penWrites() == (i == 0));
+        for (int i = 0; i < 2; ++i) drawButton(cr, penRect(i), i ? (scribeMode() ? "Select" : "Tap") : "Write", reader_.penWrites() == (i == 0));
         static const char* widths[] = {"Thin", "Medium", "Thick"};
         centredText(cr, "Pen width", label, {kMargin, penWidthRect(0).y, 220, penWidthRect(0).h}, Align::Left);
         for (int i = 0; i < 3; ++i) drawButton(cr, penWidthRect(i), widths[i], reader_.penWidth() == i);

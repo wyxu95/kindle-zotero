@@ -12,6 +12,7 @@
 //                                                  collections:group:<id>, settings:groups[:remove:<id>|:off:<id>],
 //                                                  reader:<attachment>[:page][:menus|:annotation:<key>]
 
+#include "core/scribe.h"
 #include <atomic>
 #include <cctype>
 #include <chrono>
@@ -740,7 +741,7 @@ int main(int argc, char** argv) {
         forwardSyncToPlugins(e, pluginSink);
         backgroundRound.onSyncEvent(e, !app.inBackground(), app.nowMs());  // after syncFinished is queued
         updateNotice.poll(nav.device());
-        if (e.kind == SyncEvent::Kind::SyncFinished && !e.localOnly) updateNotice.onSyncFinished(nav.device(), !e.error);
+        if (!scribeMode() && e.kind == SyncEvent::Kind::SyncFinished && !e.localOnly) updateNotice.onSyncFinished(nav.device(), !e.error);
     });
     flow.setReaderFactory([&device, &lipc, readerEnv](const ItemRow& row, Nav& nav) -> std::unique_ptr<Screen> {
         auto att = nav.library().attachment(row.attachmentKey);

@@ -307,6 +307,7 @@ catalog_dep = declare_dependency(link_with : catalog_lib, dependencies : [update
 
 screens_lib = static_library('zk-screens',
   'src/screens/home.cpp',
+  'src/screens/paper_marks.cpp',
   'src/screens/annotation_bar.cpp',
   'src/screens/note_popup.cpp',
   'src/screens/scribble_drawer.cpp',
@@ -457,6 +458,7 @@ if fs.exists(deps_prefix / 'lib' / 'libmupdf.a')
   shared_module('zk-pdf',
     'src/docs/pdf/pdf_module.cpp',
     'src/docs/pdf/pdf_engine.cpp',
+    'src/docs/pdf/paper_crop.cpp',
     'src/docs/annotation_text.cpp',
     'src/docs/shade.cpp',
     name_prefix : 'lib', name_suffix : 'so',

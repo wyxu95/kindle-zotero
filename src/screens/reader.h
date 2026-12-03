@@ -5,6 +5,8 @@
 // the annotation bar over it saves a highlight, underline or note (Plan 5).
 
 #include <functional>
+#include <future>
+#include <set>
 #include <map>
 #include <memory>
 #include <optional>
@@ -389,6 +391,8 @@ private:
     std::unique_ptr<AnnotationEditor> editor_;
     // A plugin's selection action (More… on the bar): running ("Working…" on the bar), then its pop-up.
     std::unique_ptr<PluginResult> result_;
+    std::future<std::string> translation_;
+    bool paperSelection() const;
     void tickResult(Nav&);
     void dropSelection();  // selection and bar gone (no repaint); a first run still going is stopped
     std::optional<AnnotationRecord> openAt_;  // asked for before the book opened
@@ -527,6 +531,7 @@ private:
     std::optional<uint32_t> inkRgb(const std::string& colour) const;  // nullopt: black
     int penWidth_ = 1;
     bool wantsSystemInk() const override;
+    std::set<std::string> commentedMarks_;
     std::string shownAnnotations_;  // sendAnnotations: what the worker was last given
     bool inkFlushGaveUp_ = false;
     bool toldInkLost_ = false, toldAreaLost_ = false;  // what the close gave up on, said once per kind

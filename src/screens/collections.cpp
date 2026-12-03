@@ -1,4 +1,5 @@
 #include "screens/collections.h"
+#include "core/scribe.h"
 
 #include <algorithm>
 
@@ -51,7 +52,7 @@ bool turnPage(const Gesture& g, Pager& pager) {
 // ---- the pin sheet ---------------------------------------------------------------------------
 
 int PinSheet::tabBarTop() { return H() - kTabBarH; }
-Rect PinSheet::rect(int bottom) { return {0, bottom - 420, W(), 420}; }
+Rect PinSheet::rect(int bottom) { const int h = scribeMode() ? 280 : 420; return {0, bottom - h, W(), h}; }
 Rect PinSheet::buttonRect(int bottom) { return {kMargin, rect(bottom).y + 150, W() - 2 * kMargin, 100}; }
 Rect PinSheet::keepButtonRect(int bottom) { return {kMargin, rect(bottom).y + 280, W() - 2 * kMargin, 100}; }
 
@@ -62,12 +63,12 @@ void PinSheet::draw(cairo_t* cr) const {
     drawText(cr, entry_.collection.name.empty() ? "Untitled" : entry_.collection.name, {kSans, 9.5, 700},
              {kMargin, r.y + 40, r.w - 2 * kMargin, 60}, 1);
     drawButton(cr, buttonRect(bottom_), label(), false);
-    drawButton(cr, keepButtonRect(bottom_), keepLabel(), false);
+    if (!scribeMode()) drawButton(cr, keepButtonRect(bottom_), keepLabel(), false);
 }
 
 void PinSheet::tap(Point p, Nav& nav) const {
     if (buttonRect(bottom_).contains(p)) nav.library().setCollectionPinned(entry_.collection.key, !pinned_);
-    if (keepButtonRect(bottom_).contains(p)) {
+    if (!scribeMode() && keepButtonRect(bottom_).contains(p)) {
         nav.library().setCollectionKept(entry_.collection.key, !entry_.kept);
         if (!entry_.kept) nav.sync().downloadKept();  // the missing files, now (if Wi-Fi is up)
     }

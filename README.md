@@ -1,3 +1,9 @@
+## Kindle Scribe 3 fork
+
+This branch adds a pen-first PDF workflow to Zotero for Kindle 0.18.8. It includes automatic paper cropping, six monochrome annotation styles, a single-row selection menu and translation through the existing Kindle reader adapter. The Scribe launcher downloads documents when you open them.
+
+**[Build, deploy, update and restore the Scribe edition](tools/scribe/README.md)**. The release links and general installation instructions below refer to the upstream project.
+
 <h1 align="center">Zotero for Kindle</h1>
 
 <p align="center">

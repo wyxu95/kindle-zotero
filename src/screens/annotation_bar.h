@@ -94,8 +94,8 @@ void pickAnnotationTag(Nav&, std::function<void(const std::string& tag)> chosen,
 
 class AnnotationBar {
 public:
-    enum class Mode { Create, Edit, Text, View };
-    enum class Action { None, Colour, Highlight, Underline, Note, Comment, Delete, More, Plugin, Tag, AddTag, Search };
+    enum class Mode { Paper, Create, Edit, Text, View };
+    enum class Action { PaperMark, Translate, Cancel, None, Colour, Highlight, Underline, Note, Comment, Delete, More, Plugin, Tag, AddTag, Search };
     struct Hit {
         Action action = Action::None;
         int colour = -1;  // Colour: the dot; Plugin: the action's index; Tag: the chip's
@@ -140,6 +140,7 @@ private:
         return mode_ == Mode::Create ? 3 + more_ : mode_ == Mode::Text ? 1 + more_ : mode_ == Mode::View ? 0 : 2;
     }
     int height() const {
+        if (mode_ == Mode::Paper) return 138;
         return mode_ == Mode::Text ? kTextH : mode_ == Mode::View ? (comment_.empty() ? kTextH : kViewLabelH + commentH_ + 44) : kH;
     }
     static constexpr int kViewLabelH = 90;  // View with a comment: the label's row above it

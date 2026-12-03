@@ -1,4 +1,5 @@
 #include "screens/annotation_bar.h"
+#include "screens/paper_marks.h"
 
 #include "platform/device_profile.h"
 #include "ui/metrics.h"
@@ -232,6 +233,7 @@ Rect AnnotationBar::buttonRect(int i) const {
 }
 
 void AnnotationBar::draw(cairo_t* cr, bool color) const {
+    if (mode_ == Mode::Paper) return drawPaperBar(cr, rect_, working_);
     roundedRect(cr, rect_.x + 1.5, rect_.y + 1.5, rect_.w - 3, rect_.h - 3, 18);
     gray(cr, 255);
     cairo_fill_preserve(cr);
@@ -291,6 +293,14 @@ void AnnotationBar::draw(cairo_t* cr, bool color) const {
 }
 
 AnnotationBar::Hit AnnotationBar::hit(Point p) const {
+    if (mode_ == Mode::Paper) {
+        for (int i = 0; i < 9; ++i) {
+            if (!paperButton(rect_, i).contains(p)) continue;
+            if (i < 6) return {Action::PaperMark, i};
+            return {i == 6 ? Action::Underline : i == 7 ? Action::Translate : Action::Cancel, -1};
+        }
+        return {};
+    }
     if (listing()) {
         for (int i = 0; i < static_cast<int>(actions_.size()); ++i)
             if (actionRect(i).contains(p)) return {Action::Plugin, i};

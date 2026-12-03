@@ -39,6 +39,7 @@ public:
     // Only a message (a plugin screen's onEvent error): shown at once, with Close.
     PluginResult(std::string label, std::string text, Rect area);
 
+    void offerSaveNote() { buttons_ = {{"save", "Save Note"}}; }
     Status status() const;
     bool running() const { return run_ != 0; }
     bool shown() const { return shown_; }

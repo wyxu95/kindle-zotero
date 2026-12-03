@@ -1,4 +1,5 @@
 #include "docs/pdf/pdf_engine.h"
+#include "core/scribe.h"
 
 #include "docs/annotation_text.h"
 
@@ -70,6 +71,8 @@ bool PdfEngine::open(const std::string& path, UserError* err) {
         fz_drop_document(ctx_, doc);
         return fail("This PDF is damaged and can't be opened.", "no pages");
     }
+    paperPages_.clear();
+    paperSamples_.clear();
     doc_ = doc;
     if (layout_.columnView) sliceColumns();  // the layout came first
     return true;
@@ -350,7 +353,10 @@ bool PdfEngine::fit(int page, double& scale, double& dx, double& dy) {
     fz_catch(ctx_) { ok = false; }
     if (!ok || r.x1 <= r.x0 || r.y1 <= r.y0) return false;
     float c[4];
-    if (layout_.trimMargins && contentBox(page, c)) {
+    if (layout_.trimMargins && scribeMode()) {
+        if (paperCrop(page, c))
+            r = fz_make_rect(r.x0 + c[0], r.y0 + c[1], r.x0 + c[2], r.y0 + c[3]);
+    } else if (layout_.trimMargins && contentBox(page, c)) {
         // The inked area plus a little white around it (2% of the page), never beyond the page.
         const float pad = 0.02f * std::max(r.x1 - r.x0, r.y1 - r.y0);
         r = fz_intersect_rect(r, fz_make_rect(c[0] - pad, c[1] - pad, c[2] + pad, c[3] + pad));

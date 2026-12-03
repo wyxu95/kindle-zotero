@@ -1,4 +1,7 @@
 #include "screens/reader.h"
+#include "core/scribe.h"
+#include "net/http.h"
+#include "screens/paper_marks.h"
 
 #include <algorithm>
 #include <chrono>
@@ -52,6 +55,7 @@ void fitLayout(Layout& l, DocType type, int twoColumns) {
 
 Layout loadLayout(Library& lib, const std::string& itemKey, DocType type, int twoColumns) {
     Layout l;
+    l.trimMargins = scribeMode() && type == DocType::Pdf;
     auto j = nlohmann::json::parse(lib.metaValue(layoutKey(itemKey)), nullptr, false);
     if (j.is_object()) {
         l.font = j.value("font", l.font);
@@ -60,7 +64,7 @@ Layout loadLayout(Library& lib, const std::string& itemKey, DocType type, int tw
         if (j.contains("marginLevel") && j["marginLevel"].is_number_integer()) l.marginLevel = j["marginLevel"].get<int>();
         else if (j.contains("marginPx") && j["marginPx"].is_number_integer())  // saved before margins were sizes
             l.marginLevel = marginLevelFor(j["marginPx"].get<int>(), 1236);
-        l.trimMargins = j.value("trimMargins", false);
+        l.trimMargins = j.value("trimMargins", l.trimMargins);
         l.columnView = j.value("columnView", false);
     }
     fitLayout(l, type, twoColumns);
@@ -150,6 +154,8 @@ Rect drawnRect(const HighlightBox& b) {
     Rect r = b.rect;
     if (b.kind == HighlightBox::Kind::Text) r = {r.x, r.y, std::max(r.w, 40), std::max(r.h, b.fontPx + 8)};
     if (b.kind == HighlightBox::Kind::Note) r = r.united(noteIcon(b.rect));
+    if (scribeMode() && b.kind == HighlightBox::Kind::Highlight)
+        return {0, r.y - 6, W(), std::max(48, r.h + 12)};
     return {r.x - 6, r.y - 6, r.w + 12, r.h + 12};
 }
 
@@ -209,6 +215,7 @@ uint32_t areaTint(const std::string& colour) {
 // multiplied by the colour's tint instead (highlightTint), and underlines, areas' frames, notes'
 // icons and ink in the colour itself.
 void drawHighlights(Canvas& c, const std::vector<HighlightBox>& boxes, bool color,
+                    const std::set<std::string>& comments,
                     const std::map<std::string, int>& scribblePins, int activeScribblePage, int panY = 0,
                     Rect clip = {}) {
     if (boxes.empty()) return;
@@ -255,7 +262,7 @@ void drawHighlights(Canvas& c, const std::vector<HighlightBox>& boxes, bool colo
         for (int y = r.y; y < r.y + r.h; ++y) {
             auto* row = reinterpret_cast<uint32_t*>(data + y * stride);
             for (int x = r.x; x < r.x + r.w; ++x) {
-                const uint32_t v = (row[x] & 0xff) * b.shade / 255;
+                const uint32_t v = (row[x] & 0xff) * (scribeMode() && paperMark(b.color) >= 0 ? 236 : b.shade) / 255;
                 row[x] = 0xff000000u | (v << 16) | (v << 8) | v;
             }
         }
@@ -268,9 +275,28 @@ void drawHighlights(Canvas& c, const std::vector<HighlightBox>& boxes, bool colo
     cairo_rectangle(cr, viewClip.x, viewClip.y, viewClip.w, viewClip.h);
     cairo_clip(cr);
     if (panY != 0) cairo_translate(cr, 0, -panY);
+    std::set<std::string> marked;
     for (const auto& b : boxes) {
         switch (b.kind) {
             case HighlightBox::Kind::Highlight:
+                if (!color && scribeMode() && !b.underline) {
+                    const int index = paperMark(b.color);
+                    if (index < 0) break;
+                    drawMarkBorder(cr, b.rect, index);
+                    if (marked.insert(b.annotationKey).second) {
+                        // The outside margin keeps badges clear of the previous line of text.
+                        const int x = b.rect.x >= viewClip.x + viewClip.w / 2
+                            ? viewClip.x + viewClip.w - 37 : viewClip.x + 5;
+                        drawMarkBadge(cr, {x, b.rect.y, 30, 30}, index);
+                        if (comments.count(b.annotationKey)) {
+                            gray(cr, 16);
+                            cairo_move_to(cr, x + 18, b.rect.y);
+                            cairo_line_to(cr, x + 30, b.rect.y);
+                            cairo_line_to(cr, x + 30, b.rect.y + 12);
+                            cairo_fill(cr);
+                        }
+                    }
+                }
                 break;
             case HighlightBox::Kind::Text:  // its words at their size (pt at 300 dpi from px), in ink
                 drawText(cr, b.text, {kSans, std::max(4.0, b.fontPx * 72.0 / 300.0), 400, false, kInk},
@@ -411,17 +437,19 @@ bool pathNear(const std::vector<Point>& path, const std::vector<Point>& probe, d
     return false;
 }
 
-// The selection, shown inverted (white text on black), as Kindle shows it.
+// Keep the selected words legible while the pen moves.
 void drawSelection(Canvas& c, const std::vector<Rect>& rects) {
     if (rects.empty()) return;
     cairo_surface_flush(c.surface());
     unsigned char* data = cairo_image_surface_get_data(c.surface());
     const int stride = cairo_image_surface_get_stride(c.surface());
     for (const Rect& box : rects) {
-        const Rect r = box.intersected(ReaderScreen::pageArea()).intersected(c.paintRegion());
+        const bool line = scribeMode();
+        const Rect mark = line ? Rect{box.x, box.y + box.h - 4, box.w, 4} : box;
+        const Rect r = mark.intersected(ReaderScreen::pageArea()).intersected(c.paintRegion());
         for (int y = r.y; y < r.y + r.h; ++y) {
             auto* row = reinterpret_cast<uint32_t*>(data + y * stride);
-            for (int x = r.x; x < r.x + r.w; ++x) row[x] = 0xff000000u | (~row[x] & 0x00ffffffu);
+            for (int x = r.x; x < r.x + r.w; ++x) row[x] = line ? 0xff000000u : 0xff000000u | (~row[x] & 0x00ffffffu);
         }
     }
     cairo_surface_mark_dirty(c.surface());
@@ -530,7 +558,7 @@ void ReaderScreen::onShow(Nav& nav) {
     layout_ = loadLayout(nav.library(), row_.key, type_, twoColumnsSetting_);
     if (type_ == DocType::Pdf) layout_.pdfContrast = appSet.pdfContrast;
     if (const std::string c = nav.device().get(kColourKey).value_or(""); !c.empty()) colour_ = c;
-    penWrites_ = nav.device().get(kPenModeKey).value_or("") != "tap";
+    penWrites_ = nav.device().get(kPenModeKey).value_or(scribeMode() ? "tap" : "") != "tap";
     penButtonHighlights_ = nav.device().get(kPenButtonKey).value_or("") == "highlight";
     if (const std::string c = nav.device().get(kInkColourKey).value_or(""); !c.empty()) inkColour_ = c;
     penOnKindle_ = nav.device().get(kPenOnKindleKey).value_or("") == "1";
@@ -565,7 +593,46 @@ void ReaderScreen::onShow(Nav& nav) {
     sendAnnotations(nav, false);
 }
 
+bool ReaderScreen::paperSelection() const {
+    return scribeMode() && type_ == DocType::Pdf && !penWrites_;
+}
+
+static std::string translatePassage(const std::string& text) {
+    CurlHttp http("/var/local/kindle-reader-translation-trial/loopback.crt");
+    HttpRequest req;
+    req.method = "POST";
+    req.url = "https://127.0.0.1:18761/V2/translate";
+    req.noProxy = true;
+    req.followRedirects = false;
+    req.timeoutS = 35;
+    req.maxBodyBytes = 512 * 1024;
+    req.body = "destinationLanguage=zh-Hans&text=";
+    constexpr char hex[] = "0123456789ABCDEF";
+    for (unsigned char ch : text) {
+        req.body += '%';
+        req.body += hex[ch >> 4];
+        req.body += hex[ch & 15];
+    }
+    const auto response = http.send(req);
+    if (response.status != 200) return {};
+    auto json = nlohmann::json::parse(response.body, nullptr, false);
+    return json.is_object() && json.contains("translation") && json["translation"].is_string()
+        ? json["translation"].get<std::string>() : std::string{};
+}
+
 void ReaderScreen::onTick(Nav& nav) {
+    if (translation_.valid()) {
+        if (translation_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+            nav.wakeAt(nav.nowMs() + 100);
+        } else {
+            const auto text = translation_.get();
+            if (bar_) bar_->setWorking(false);
+            result_ = std::make_unique<PluginResult>("Translation",
+                text.empty() ? "Check Wi-Fi and the Kindle reader translation service." : text, pageArea());
+            if (!text.empty()) result_->offerSaveNote();
+            nav.damage(pageArea(), Waveform::Quality);
+        }
+    }
     if (palmTap_ && nav.nowMs() >= palmTap_->dueMs) {  // the pen didn't come: a finger's tap
         runPalmTap(nav);
     } else if (palmTap_) {
@@ -608,6 +675,7 @@ void ReaderScreen::tickResult(Nav& nav) {
 }
 
 void ReaderScreen::dropSelection() {
+    translation_ = {};
     if (result_ && !result_->shown()) {
         result_->stop();
         result_.reset();
@@ -1104,6 +1172,15 @@ void ReaderScreen::onGesture(const Gesture& g, Nav& nav) {
         return;
     }
     if (result_ && result_->shown()) {  // the result pop-up takes every gesture until it is closed
+        if (g.type == GestureType::Tap && bar_ && bar_->mode() == AnnotationBar::Mode::Paper &&
+            result_->buttonRect(0).contains(g.pos)) {
+            const std::string text = result_->text();
+            result_.reset();
+            colour_ = "#aaaaaa";
+            saveSelection("highlight", text, nav);
+            nav.damage(pageArea(), Waveform::Quality);
+            return;
+        }
         if (result_->onGesture(g, nav) == PluginResult::Status::Closed) result_.reset();
         return;
     }
@@ -1307,6 +1384,11 @@ void ReaderScreen::onGesture(const Gesture& g, Nav& nav) {
         }
         return;
     }
+    if (paperSelection() && (selecting_ || selection_)) {
+        if (g.type == GestureType::Tap && bar_ && bar_->rect().contains(g.pos)) onBarTap(g.pos, nav);
+        if (g.type != GestureType::Swipe || penSelecting_) return;
+        closeSelection(nav);
+    }
     if (selecting_ || selection_) {
         switch (g.type) {
             case GestureType::DragStart:
@@ -1342,6 +1424,7 @@ void ReaderScreen::onGesture(const Gesture& g, Nav& nav) {
         }
     }
     if (g.type == GestureType::LongPress) {
+        if (paperSelection()) return;
         // The hand resting between strokes. One resting before the pen came selects, and the pen
         // coming drops it (onPen).
         if (justWrote) return;
@@ -1733,7 +1816,9 @@ void ReaderScreen::sendAnnotations(Nav& nav, bool onlyIfChanged) {
     std::vector<AnnotationRecord> anns = previewCanSave() ? previewAnnotations_ : pageAnnotations(nav.library(), row_.attachmentKey);
     scribblePinPages_.clear();
     scribblePinsByPage_.clear();
+    std::set<std::string> comments;
     for (const auto& a : anns) {
+        if (!a.comment.empty()) comments.insert(a.key);
         if (a.type != "note") continue;
         if (auto ref = parseScribblePinComment(a.comment)) {
             if (scribbleAttKey_.empty()) scribbleAttKey_ = ref->attachmentKey;
@@ -1749,6 +1834,8 @@ void ReaderScreen::sendAnnotations(Nav& nav, bool onlyIfChanged) {
     for (const auto& a : anns)
         shown += a.key + '\x1f' + a.type + '\x1f' + a.color + '\x1f' + a.comment + '\x1f' + a.position + '\x1e';
     if (onlyIfChanged && shown == shownAnnotations_) return;
+    if (scribeMode() && comments != commentedMarks_) nav.damage(pageArea(), Waveform::Quality);
+    commentedMarks_ = std::move(comments);
     shownAnnotations_ = std::move(shown);
     worker_->highlightsFor(std::move(anns));
 }
@@ -1779,6 +1866,10 @@ void ReaderScreen::onSelection(const RenderEvent& e, Nav& nav) {
     // A PDF long press where there's no text (or on a scan) draws an area instead, from where it
     // was pressed to where the finger is now.
     if (type_ == DocType::Pdf && !selection_ && (!e.selection || e.selection->text.empty())) {
+        if (paperSelection()) {
+            if (latest && selReleased_) closeSelection(nav);
+            return;
+        }
         selecting_ = false;
         if (refuseReadOnly(nav, false)) return;  // no area in a read-only group
         const bool lifted = selReleased_;
@@ -1824,9 +1915,14 @@ void ReaderScreen::showBar(Nav& nav) {
     // (Search and More… only); in a group, the first time, a toast says why.
     if (!web_ && !preview_) refuseReadOnly(nav, false);
     const bool canHighlight = previewCanSave() || (!web_ && !readOnly_);
-    bar_ = !canHighlight ? std::make_unique<AnnotationBar>(AnnotationBar::Mode::Text, boundsOf(selection_->rects), colour_, more)
-                : std::make_unique<AnnotationBar>(AnnotationBar::Mode::Create, boundsOf(selection_->rects), colour_, more,
-                                                  TagRow(selectionChips(nav), selTags_));
+    const Rect anchor = boundsOf(selection_->rects);
+    if (!canHighlight)
+        bar_ = std::make_unique<AnnotationBar>(AnnotationBar::Mode::Text, anchor, colour_, more);
+    else if (scribeMode() && type_ == DocType::Pdf && !colorOn_)
+        bar_ = std::make_unique<AnnotationBar>(AnnotationBar::Mode::Paper, anchor, colour_);
+    else
+        bar_ = std::make_unique<AnnotationBar>(AnnotationBar::Mode::Create, anchor, colour_, more,
+                                               TagRow(selectionChips(nav), selTags_));
     bar_->setWorking(result_ && result_->running());
     nav.damage(bar_->rect(), Waveform::Ui);
 }
@@ -1834,6 +1930,21 @@ void ReaderScreen::showBar(Nav& nav) {
 void ReaderScreen::onBarTap(Point p, Nav& nav) {
     const AnnotationBar::Hit hit = bar_->hit(p);
     switch (hit.action) {
+        case AnnotationBar::Action::PaperMark:
+            colour_ = paperMarks[hit.colour].hex;
+            return saveSelection("highlight", "", nav);
+        case AnnotationBar::Action::Cancel:
+            return closeSelection(nav);
+        case AnnotationBar::Action::Translate: {
+            if (!selection_ || translation_.valid()) return;
+            std::packaged_task<std::string()> task([text = selection_->text] { return translatePassage(text); });
+            translation_ = task.get_future();
+            std::thread(std::move(task)).detach();
+            bar_->setWorking(true);
+            nav.damage(bar_->rect(), Waveform::Ui);
+            nav.wakeAt(nav.nowMs() + 100);
+            return;
+        }
         case AnnotationBar::Action::Colour:
             colour_ = zoteroColours()[hit.colour].hex;
             bar_->setColour(colour_);
@@ -1982,7 +2093,10 @@ void ReaderScreen::closeSelection(Nav& nav) {
     // Repainted: every line the selection covered on the way (inverted with the fast waveform, so
     // without ghosts now), the bar and the note box; not the whole page.
     std::vector<Rect> gone{selTouched_};
-    if (selection_) gone.insert(gone.end(), selection_->rects.begin(), selection_->rects.end());
+    if (selection_) {
+        for (const Rect& r : selection_->rects)
+            gone.push_back(scribeMode() ? Rect{0, r.y - 6, W(), std::max(48, r.h + 12)} : r);
+    }
     if (bar_) gone.push_back(bar_->rect());
     if (note_) gone.push_back(noteRect());
     dropSelection();
@@ -2047,7 +2161,7 @@ void ReaderScreen::draw(Canvas& canvas) {
     }
     const Rect pdfClip = scribble_ ? Rect{0, 0, W(), scribble_->rect().y} : pageArea();
     blit(canvas, *image_, -panY, pdfClip);
-    drawHighlights(canvas, highlights_, colorOn_, scribblePinPages_, scribble_ ? scribble_->currentPage1Based() : 0, panY,
+    drawHighlights(canvas, highlights_, colorOn_, commentedMarks_, scribblePinPages_, scribble_ ? scribble_->currentPage1Based() : 0, panY,
                    pdfClip);
     {
         cairo_save(cr);
@@ -3067,7 +3181,7 @@ bool ReaderScreen::onPen(const PenEvent& p, Nav& nav) {
             } else if (selecting_) {
                 selDragging_ = false;
                 selReleased_ = true;
-                requestSelection(p.pos);  // its answer saves the highlight (selectionDone)
+                requestSelection(selLast_);  // preserve the last contact position on lift
             }
         }
         return true;
@@ -3101,8 +3215,18 @@ bool ReaderScreen::onPen(const PenEvent& p, Nav& nav) {
         return false;
     }
     if (p.type == PenEvent::Type::Near) return false;
-    // Side button held, set to Highlight: the stroke selects from where it starts (no long press)
-    // and the selection is saved as a highlight in the current colour when the pen lifts.
+    // A new pen stroke can replace the previous selection.
+    if (paperSelection() && p.type == PenEvent::Type::Down && bar_ && !result_ &&
+        pageArea().contains(p.pos) && !bar_->rect().contains(p.pos))
+        closeSelection(nav);
+    if (paperSelection() && p.type == PenEvent::Type::Down && !p.button && !p.eraser &&
+        ready() && penAllowed() && pageArea().contains(p.pos) &&
+        !(question_ && positionBannerRect().contains(p.pos)) && !(zoomResetShown() && zoomResetHitRect().contains(p.pos))) {
+        startSelection(p.pos, nav);
+        selDragging_ = penSelecting_ = true;
+        return true;
+    }
+    // The side button can still save a highlight immediately.
     if (p.type == PenEvent::Type::Down && p.button && penButtonHighlights_ && ready() && penAllowed() &&
         pageArea().contains(p.pos) && !(question_ && positionBannerRect().contains(p.pos)) &&
         !(zoomResetShown() && zoomResetHitRect().contains(p.pos))) {

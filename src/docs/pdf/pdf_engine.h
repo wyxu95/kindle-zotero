@@ -100,6 +100,11 @@ private:
     // Page space -> device: scale and offset for fitting page `page` into the layout area.
     bool fit(int page, double& scale, double& dx, double& dy);
     // The page's inked area (page space), for trimmed margins; measured once per page.
+    struct PaperPage { float w = 0, h = 0, l = 0, t = 0, r = 0, b = 0; };
+    std::map<int, PaperPage> paperPages_;
+    std::vector<int> paperSamples_;
+    const PaperPage& measurePaper(int index);
+    bool paperCrop(int page, float box[4]);
     bool contentBox(int page, float box[4]);
 
     void newContext(size_t storeBytes);

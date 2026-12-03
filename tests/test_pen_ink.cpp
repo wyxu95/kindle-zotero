@@ -8,6 +8,9 @@
 #include "fake_display.h"
 #include "fake_engine.h"
 #include "fake_nav.h"
+#include "scribe_mode.h"
+#include "screens/annotation_bar.h"
+#include "screens/paper_marks.h"
 #include "fake_sync.h"
 #include "fixture_library.h"
 #include "screens/reader.h"
@@ -1273,4 +1276,42 @@ TEST_CASE("palm: a finger's long press lifted before selection arrives is droppe
     CHECK_FALSE(rig.reader->selection());
     CHECK_FALSE(rig.reader->annotationBar());
     CHECK(rig.reader->onPen(pen(PenEvent::Type::Down, {600, 900}), rig.nav));
+}
+
+TEST_CASE("Scribe paper: pen selects, lift preserves the last word, one row saves the chosen color") {
+    ScribeMode mode;
+    InkRig rig;
+    auto& reader = *rig.reader;
+    reader.onGesture({GestureType::LongPress, {130, 220}, {130, 220}}, rig.nav);
+    CHECK_FALSE(reader.selection());
+    REQUIRE(reader.onPen(pen(PenEvent::Type::Down, {130, 220}), rig.nav));
+    reader.onPen(pen(PenEvent::Type::Move, {330, 220}), rig.nav);
+    reader.onPen(pen(PenEvent::Type::Up, {0, 0}), rig.nav);
+    REQUIRE(rig.settle([&] { return reader.annotationBar() != nullptr; }));
+    REQUIRE(reader.selection());
+    CHECK(reader.selection()->text == "p0w0 p0w1 p0w2");
+    reader.onGesture(fingerTap({10, 10}), rig.nav);
+    auto* bar = reader.annotationBar();
+    REQUIRE(bar);
+    CHECK(bar->mode() == AnnotationBar::Mode::Paper);
+    for (int i = 0; i < 9; ++i) {
+        const Rect r = paperButton(bar->rect(), i);
+        const auto hit = bar->hit({r.x + r.w / 2, r.y + r.h / 2});
+        if (i < 6) {
+            CHECK(hit.action == AnnotationBar::Action::PaperMark);
+            CHECK(hit.colour == i);
+        } else {
+            CHECK(hit.action == (i == 6 ? AnnotationBar::Action::Underline :
+                                 i == 7 ? AnnotationBar::Action::Translate : AnnotationBar::Action::Cancel));
+        }
+    }
+    const auto yellow = paperButton(bar->rect(), 0);
+    reader.onGesture(fingerTap({yellow.x + 12, yellow.y + 12}), rig.nav);
+    const auto saved = rig.lib.annotationsFor(rig.row.attachmentKey);
+    auto mark = std::find_if(saved.begin(), saved.end(), [](const AnnotationRecord& a) {
+        return a.text == "p0w0 p0w1 p0w2";
+    });
+    REQUIRE(mark != saved.end());
+    CHECK(mark->color == "#ffd400");
+    CHECK(mark->dirty);
 }

@@ -1,4 +1,5 @@
 #include "screens/settings.h"
+#include "core/scribe.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -328,6 +329,10 @@ void SettingsScreen::draw(Canvas& canvas) {
 
     drawText(cr, "Zotero for Kindle", label, {kMargin, r.about, w - 460, 50}, 1);
     drawText(cr, updateLine(), value, aboutTextRect(), 2);
+    if (scribeMode()) {
+        centredText(cr, "Scribe fork", label, updateRect());
+        return;
+    }
     drawButton(cr, updateRect(), checking_ ? "Checking…" : hasReadyUpdate() ? "View update" : "Check for updates", false);
 }
 
@@ -483,7 +488,7 @@ void SettingsScreen::onGesture(const Gesture& g, Nav& nav) {
     }
 
     // Tab::App
-    if (updateRect().contains(g.pos)) {
+    if (!scribeMode() && updateRect().contains(g.pos)) {
         if (!updater_ || checking_) return;
         if (hasReadyUpdate()) {
             openUpdate_(nav);

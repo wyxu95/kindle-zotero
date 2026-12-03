@@ -1,4 +1,5 @@
 #include "sync/sync_service.h"
+#include "core/scribe.h"
 
 #include <algorithm>
 #include <chrono>
@@ -129,6 +130,7 @@ void SyncService::stop() {
 }
 
 uint64_t SyncService::enqueue(Command c) {
+    if (scribeMode() && c.kind == Command::Kind::KeepDownloads) return 0;
     uint64_t request = c.request;
     {
         std::lock_guard<std::mutex> lock(mutex_);

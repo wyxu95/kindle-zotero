@@ -1,3 +1,4 @@
+#include "scribe_mode.h"
 // Plan 5 Task 6: selecting text in a PDF gives Zotero-ready positions (page rects in PDF user
 // space), on plain and rotated pages; a scanned page says it has no text.
 
@@ -116,4 +117,32 @@ TEST_CASE("pdf select: a scanned page has no selectable text") {
     CHECK(s->text.empty());
     CHECK(s->rects.empty());
     CHECK(s->position.empty());
+}
+
+TEST_CASE("Scribe paper: mirrored pages align, crop enlarges text and annotations round-trip") {
+    ScribeMode mode;
+    auto e = openPdf("mirrored.pdf");
+    REQUIRE(e);
+    Layout layout;
+    e->setLayout(layout);
+    const auto original = onDevice(*e, 0, "[51,500,151,510]");
+    layout.trimMargins = true;
+    e->setLayout(layout);
+    const auto odd = onDevice(*e, 0, "[51,500,151,510]");
+    const auto even = onDevice(*e, 1, "[95,500,195,510]");
+    CHECK(odd.w > original.w);
+    CHECK(std::abs(odd.x - even.x) < 6);
+    CHECK(std::abs(odd.w - even.w) <= 1);
+
+    auto book = openPdf("sample.pdf");
+    REQUIRE(book);
+    book->setLayout(layout);
+    const auto word = onDevice(*book, 1, "[184,696,256,714]");
+    const auto s = book->select(1, {word.x + 2, word.y + word.h / 2},
+                                {word.x + word.w - 2, word.y + word.h / 2});
+    REQUIRE(s);
+    CHECK(s->text == "Hamiltonian");
+    auto boxes = book->highlights(1, {at("SAMPLE01", s->position)});
+    REQUIRE(boxes.size() == 1);
+    CHECK(iou(boxes.front().rect, s->rects.front()) > 0.95);
 }
